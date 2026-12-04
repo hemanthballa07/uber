@@ -1,6 +1,9 @@
 import express from "express";
 import { randomUUID } from "node:crypto";
 import { pool } from "./db"
+import { DatabaseError, Result } from "pg";
+
+
 const app = express();
 app.use(express.json())
 
@@ -107,6 +110,77 @@ app.get("/rides/:rideId", async (req,res)=>{
 
 });
 
+app.post("/rides/:rideId/accept", async (req,res) => {
+    const {rideId} = req.params;
+    const {driverId} = req.body ?? {};
+
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (
+        !uuidPattern.test(driverId) ||
+        typeof driverId !== "string" ||
+        !uuidPattern.test(rideId)
+    ){
+        return res.status(400).json({
+            error: "Invalid ride ID or driver ID"
+        });
+    }
+
+    const query =  `
+        UPDATE rides
+        SET driver_id = $1,
+            status = 'ACCEPTED',
+            updated_at = NOW()
+        WHERE id = $2
+            AND STATUS = 'REQUESTED'
+            AND driver_id IS NULL
+        RETURNING id, driver_id, status;
+    `;
+
+    try {
+        const result =  await pool.query(query, [driverId, rideId]);
+        if (result.rowCount === 0){
+            const existingRide = await pool.query(
+            "SELECT id FROM rides WHERE id = $1",
+            [rideId]
+            );
+        
+            if (existingRide.rows.length === 0) {
+                return res.status(404).json({
+                    error: "Ride not found"
+                });
+            }
+
+            return res.status(409).json({
+                error: "Ride is no longer available"
+            });
+
+        }
+        return res.status(200).json({
+            rideId: result.rows[0].id,
+            driverId: result.rows[0].driver_id,
+            status: result.rows[0].status
+        });
+    } catch (error) {
+        if (
+            error instanceof DatabaseError &&
+            error.code === "23505" &&
+            error.constraint === "unique_active_drivers"
+        
+        ) {
+            return res.status(409).json({
+                error: "Driver already has an active ride"
+            });
+        }
+
+        console.error(error);
+        return res.status(500).json({
+            error: "Failed to accept ride"
+        });
+
+    }
+
+
+});
 
 app.get("/ready", async (req, res) => {
     try {
