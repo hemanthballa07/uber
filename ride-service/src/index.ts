@@ -2,11 +2,18 @@ import express from "express";
 import { randomUUID } from "node:crypto";
 import { pool } from "./db"
 import { DatabaseError, Result } from "pg";
+import { stat } from "node:fs";
 
 
 const app = express();
 app.use(express.json())
 
+const previousStatuses = new Map<string, string>([
+    ["EN_ROUTE","ACCEPTED"],
+    ["ARRIVED","EN_ROUTE"],
+    ["IN_PROGRESS","ARRIVED"],
+    ["COMPLETED","IN_PROGRESS"]
+]);
 
 app.get("/health", (req, res) => {
     res.status(200).json({
@@ -196,7 +203,75 @@ app.get("/ready", async (req, res) => {
         });
     }
 
-})
+});
+
+app.patch("/rides/:rideId/status", async (req,res)=> {
+    const {rideId} = req.params;
+    const {driverId, status} = req.body ?? {};
+
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+    if (!uuidPattern.test(driverId || !uuidPattern.test(rideId) || typeof driverId !== "string")){
+        return res.status(400).json({
+            error: "Invalid ride ID or driver ID"
+        });
+    }
+
+    const previousStatus = previousStatuses.get(status);
+    if (!previousStatus){
+        return res.status(400).json({
+            error: "Invalid target status"
+        });
+    }
+
+    const query =`
+        UPDATE rides
+        SET status = $1,
+            updated_at = NOW()
+        WHERE id = $2
+            AND driver_id = $3
+            AND status = $4
+        RETURNING id, driver_id, status
+    `;
+
+    try {
+        const result = await pool.query(query,[status, rideId, driverId, previousStatus]);
+        if (result.rowCount === 0){
+            const existing = await pool.query("SELECT driver_id FROM rides WHERE id = $1",[rideId]);
+            if (existing.rows.length === 0){
+                return res.status(404).json({
+                    error: "Ride not found"
+                });
+            }
+
+            if (existing.rows[0].driver_id !== driverId.toLowerCase()){
+                return res.status(403).json({
+                    error: "Driver is not assigned to this ride"
+                });
+            }
+
+            return res.status(409).json({
+                error: "Invalid status transition"
+            });
+        }
+
+        return res.status(200).json({
+            rideId: result.rows[0].id,
+            driverId: result.rows[0].driver_id,
+            status: result.rows[0].status
+        });
+
+
+    } catch(error){
+        console.error(error);
+        return res.status(500).json({
+            error: "Failed to update ride status"
+        });
+    }
+
+
+
+});
 
 app.listen(3001, () => {
     console.log("Ride service running on port 3001")
