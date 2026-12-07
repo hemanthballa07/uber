@@ -105,6 +105,71 @@ test("Reject a ride with missing fields",async () => {
 
 });
 
+test("Driver can complete the ride lifecycle", async ()=> {
+     const rideId = await createTestRide();
+     const driverId = randomUUID();
+
+     await request(app)
+        .post(`/rides/${rideId}/accept`)
+        .send({driverId})
+        .expect(200)
+
+    const statuses = ["EN_ROUTE","ARRIVED","IN_PROGRESS","COMPLETED"];
+
+    for (const status of statuses){
+        const response = await request(app)
+            .patch(`/rides/${rideId}/status`)
+            .send({driverId, status})
+            .expect(200)
+
+        assert.equal(response.body.status, status);
+    }
+
+    const ride = await request(app)
+        .get(`/rides/${rideId}`)
+        .expect(200)
+    
+        assert.equal(ride.body.status,"COMPLETED");
+});
+
+test("Driver cannot skip ride states", async() =>{
+    const rideId = await createTestRide();
+    const driverId = randomUUID();
+
+    await request(app)
+        .post(`/rides/${rideId}/accept`)
+        .send({driverId})
+        .expect(200);
+
+    await request(app)
+        .patch(`/rides/${rideId}/status`)
+        .send({driverId, status: "COMPLETED"})
+        .expect(409)
+
+    const ride = await request(app)
+        .get(`/rides/${rideId}`)
+        .expect(200)
+    
+        assert.equal(ride.body.status, "ACCEPTED");
+});
+test("Unassigned driver cannot update ride status", async () => {
+    const rideId = await createTestRide();
+    const driverId = randomUUID();
+    await request(app)
+        .post(`/rides/${rideId}/accept`)
+        .send({ driverId })
+        .expect(200);
+
+    await request(app)
+        .patch(`/rides/${rideId}/status`)
+        .send({
+            driverId: randomUUID(),
+            status: "EN_ROUTE"
+        })
+        .expect(403);
+});
+
+
 after(async () => {
     try {
         await pool.query("DELETE FROM rides WHERE rider_id = ANY($1::text[])",[testRiderIds]);
