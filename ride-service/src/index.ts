@@ -75,9 +75,15 @@ app.post("/rides", async (req,res)=>{
             status: result.rows[0].status
         });
     } catch (error) {
+        if ( error instanceof DatabaseError && error.code === "23505" && error.constraint === "unique_active_rider") {
+            return res.status(409).json({
+                error: "Rider already has an active ride"
+            });
+        }
+
         console.error(error);
         return res.status(500).json({
-            error: "Failed to create ride"
+            errro: "Failed to create ride"
         });
     }
 

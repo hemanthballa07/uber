@@ -1,0 +1,3 @@
+CREATE UNIQUE INDEX unique_active_rider
+ON rides (rider_id)
+WHERE status IN ('REQUESTED','MATCHING','ACCEPTED','EN_ROUTE','ARRIVED','IN_PROGRESS');
