@@ -195,6 +195,62 @@ app.post("/rides/:rideId/accept", async (req,res) => {
 
 });
 
+app.post("/rides/:rideId/cancel",async (req, res)=>{
+    const {rideId} = req.params;
+    const {riderId} = req.body ?? {};
+
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+    if (!uuidPattern.test(rideId) || typeof riderId !== "string" || !riderId.trim()){
+        return res.status(400).json({
+            error: "Invalid ride ID or rider ID"
+        });
+    }
+
+    const query = `
+        UPDATE rides
+        SET status = 'CANCELLED',
+            updated_at = NOW()
+        WHERE id = $1
+            AND rider_id = $2
+            AND status IN ('REQUESTED','MATCHING','ACCEPTED','EN_ROUTE','ARRIVED')
+        RETURNING id, driver_id, status
+    `;
+    try {
+        const result = await pool.query(query, [rideId, riderId]);
+
+        if (result.rowCount === 0){
+            const existing = await pool.query("SELECT rider_id FROM rides WHERE id = $1",[rideId])
+            if (existing.rows.length === 0){
+                return res.status(404).json({
+                    error: "Ride not found"
+                });
+            }
+
+            if (existing.rows[0].rider_id !== riderId){
+                return res.status(403).json({
+                    error: "Ride does not belong to this rider"
+                });
+            }
+
+            return res.status(409).json({
+                error: "Ride cannot be cancelled"
+            });
+        
+        }
+
+        return res.status(200).json({
+            rideId: result.rows[0].id,
+            status: result.rows[0].status
+        });
+    } catch (e){
+        console.error(e);
+        return res.status(500).json({
+            error: "Failed to cancel ride"
+        });
+    }
+});
+
 app.get("/ready", async (req, res) => {
     try {
         await pool.query("SELECT 1");
