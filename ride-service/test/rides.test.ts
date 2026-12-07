@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import app from "../src/app";
 import {pool} from "../src/db";
 import { create } from "node:domain";
+import { response } from "express";
 
 if (process.env.PGDATABASE !== "uber_rides_test") {
     throw new Error("Tests must use the test database")
@@ -23,9 +24,8 @@ const rideData = {
     }
 };
 
-const testRiderIds = [riderId];
-async function createTestRide(): Promise<string> {
-    const newRiderId = randomUUID();
+const testRiderIds:string[] = [riderId];
+async function createTestRide(newRiderId: string = randomUUID()): Promise<string> {
     testRiderIds.push(newRiderId);
 
     const response = await request(app)
@@ -168,7 +168,93 @@ test("Unassigned driver cannot update ride status", async () => {
         })
         .expect(403);
 });
+test("Rider can cancel an accepted ride", async () => {
+    const riderId = randomUUID();
+    const driverId = randomUUID();
+    const rideId = await createTestRide(riderId);
 
+    await request(app)
+        .post(`/rides/${rideId}/accept`)
+        .send({driverId})
+        .expect(200);
+
+    const response = await request(app)
+        .post(`/rides/${rideId}/cancel`)
+        .send({riderId})
+        .expect(200);
+
+    assert.equal(response.body.status, "CANCELLED");
+
+    const ride = await request(app)
+        .get(`/rides/${rideId}`)
+        .expect(200)
+    
+    assert.equal(response.body.status, "CANCELLED");
+
+    //verify if the rider can book again
+    const newRideId = await createTestRide(riderId);
+
+    //verify if the driver is available again
+    await request(app)
+        .post(`/rides/${newRideId}/accept`)
+        .send({driverId})
+        .expect(200);
+
+});
+
+test("Rider cannot cancel someone else's ride",async ()=>{
+    const rideId = await createTestRide();
+
+    const response = await request(app)
+        .post(`/rides/${rideId}/cancel`)
+        .send({riderId: randomUUID()})
+        .expect(403)
+});
+
+test("Rider cannot cancel an in-progress trip", async ()=> {
+    const riderId = randomUUID();
+    const driverId = randomUUID();
+    const rideId = await createTestRide(riderId);
+
+    const response = await request(app)
+        .post(`/rides/${rideId}/accept`)
+        .send({driverId})
+        .expect(200)
+
+    for (const status of ["EN_ROUTE","ARRIVED","IN_PROGRESS"]){
+        await request(app)
+            .patch(`/rides/${rideId}/status`)
+            .send({driverId, status})
+            .expect(200)
+        
+
+    }
+
+    const res = await request(app)
+        .post(`/rides/${rideId}/cancel`)
+        .send({riderId})
+        .expect(409)
+
+});
+
+test("Rider cannot create two active rides",async ()=>{
+    const riderId = randomUUID();
+    testRiderIds.push(riderId);
+
+    const data = {
+        ...rideData,
+        riderId
+    };
+
+    const [response1, response2] = await Promise.all([
+        request(app).post("/rides").send(data),
+        request(app).post("/rides").send(data)
+    
+    ]);
+
+    assert.deepEqual([response1.status, response2.status].sort(),[201,409])
+
+});
 
 after(async () => {
     try {
