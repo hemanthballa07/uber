@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "PGDATABASE=uber_rides_test tsx --test test/*.test.ts",
     "dev": "tsx watch src/index.ts"
   },
   "keywords": [],
@@ -19,6 +19,8 @@
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
+    "@types/supertest": "^7.2.1",
+    "supertest": "^7.3.2",
     "tsx": "^4.23.15"
   }
 }
