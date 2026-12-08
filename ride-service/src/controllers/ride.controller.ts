@@ -1,15 +1,9 @@
 import { Request, Response } from "express";
-import { randomUUID } from "node:crypto";
 import { DatabaseError } from "pg";
-import { pool } from "../db";
-import { findRideById, insertRide, markRideAsCancelled, assignDriverToRide, updateRideStatusIfCurrent } from "../repositories/ride.repository";
+import * as rideService from "../services/ride.service";
+
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const previousStatuses = new Map<string, string>([
-    ["EN_ROUTE","ACCEPTED"],
-    ["ARRIVED","EN_ROUTE"],
-    ["IN_PROGRESS","ARRIVED"],
-    ["COMPLETED","IN_PROGRESS"]
-]);
+
 
 function isValidLocation(location: any): boolean {
     return (
@@ -35,12 +29,11 @@ export async function createRide(req: Request,res: Response){
             error: "Invalid location coordinates"
         });
     }
-    const rideId = randomUUID();
 
 
     //now let's store the ride in the postgressql
     try {
-        const ride = await insertRide(rideId, riderId, pickup, destination);
+        const ride = await rideService.createRide(riderId, pickup, destination);
         return res.status(201).json({
             rideId: ride.id,
             status: ride.status
@@ -80,25 +73,23 @@ export async function acceptRide(req: Request, res: Response)
 
 
     try {
-        const ride = await assignDriverToRide(driverId, rideId);
-        if (!ride){
-            const existingRide = await findRideById(rideId);
-        
-            if (!existingRide) {
-                return res.status(404).json({
-                    error: "Ride not found"
-                });
-            }
+        const result = await rideService.acceptRide(driverId, rideId);
+        if (result.outcome === "NOT_FOUND") {
+            return res.status(404).json({
+                error: "Ride not found"
+            });
+        }
 
+        if (result.outcome === "UNAVAILABLE") {
             return res.status(409).json({
                 error: "Ride is no longer available"
             });
-
         }
+
         return res.status(200).json({
-            rideId: ride.id,
-            driverId: ride.driver_id,
-            status: ride.status
+            rideId: result.ride.id,
+            driverId: result.ride.driver_id,
+            status: result.ride.status
         });
     } catch (error) {
         if (
@@ -130,15 +121,15 @@ export async function retrieveRide(req: Request, res: Response){
     }
 
     try {
-        const ride = await findRideById(rideId);
+        const result = await rideService.retrieveRide(rideId);
 
-        if (!ride) {
+        if (!result) {
             return res.status(404).json({
                 error: "Ride not found"
             });
         }
 
-        return res.status(200).json(ride);
+        return res.status(200).json(result);
     } catch (error) {
         console.error(error);
         return res.status(500).json({
@@ -160,31 +151,29 @@ export async function cancelRide(req: Request, res: Response){
 
 
     try {
-        const ride = await markRideAsCancelled(rideId, riderId);
+        const result = await rideService.cancelRide(rideId, riderId);
 
-        if (!ride){
-            const existing = await findRideById(rideId);
-            if (!existing){
-                return res.status(404).json({
-                    error: "Ride not found"
-                });
-            }
+        if (result.outcome === "NOT_FOUND"){
+            return res.status(404).json({
+                error: "Ride not found"
+            });
+        }
 
-            if (existing.rider_id !== riderId){
-                return res.status(403).json({
-                    error: "Ride does not belong to this rider"
-                });
-            }
-
+        if (result.outcome === "FORBIDDEN"){
+            return res.status(403).json({
+                error: "Ride does not belong to this rider"
+            });
+        }
+        if (result.outcome === "NOT_CANCELLABLE"){
             return res.status(409).json({
                 error: "Ride cannot be cancelled"
             });
-        
         }
 
+
         return res.status(200).json({
-            rideId: ride.id,
-            status: ride.status
+            rideId: result.ride.id,
+            status: result.ride.status
         });
     } catch (e){
         console.error(e);
@@ -192,7 +181,7 @@ export async function cancelRide(req: Request, res: Response){
             error: "Failed to cancel ride"
         });
     }
-};
+}
 
 export async function statusUpdate(req: Request, res: Response){
     const {rideId} = req.params;
@@ -204,40 +193,37 @@ export async function statusUpdate(req: Request, res: Response){
         });
     }
 
-    const previousStatus = previousStatuses.get(status);
-    if (!previousStatus){
-        return res.status(400).json({
-            error: "Invalid target status"
-        });
-    }
-
-
 
     try {
-        const ride = await updateRideStatusIfCurrent(status, rideId, driverId, previousStatus);
-        if (!ride){
-            const existing = await findRideById(rideId);
-            if (!existing){
-                return res.status(404).json({
-                    error: "Ride not found"
-                });
-            }
+        const result = await rideService.statusUpdate(rideId, driverId, status);
+        if (result.outcome === "INVALID_STATUS"){
+            return res.status(400).json({
+                error: "Invalid target status"
+            });
+        }
 
-            if (existing.driver_id !== driverId.toLowerCase()){
-                return res.status(403).json({
-                    error: "Driver is not assigned to this ride"
-                });
-            }
+        if (result.outcome === "NOT_FOUND"){
+            return res.status(404).json({
+                error: "Ride not found"
+            });
+        }
 
+        if (result.outcome === "FORBIDDEN"){
+            return res.status(403).json({
+                error: "Driver is not assigned to this ride"
+            });
+        }
+        if (result.outcome === "INVALID_TRANSITION"){
             return res.status(409).json({
                 error: "Invalid status transition"
             });
         }
+    
 
         return res.status(200).json({
-            rideId: ride.id,
-            driverId: ride.driver_id,
-            status: ride.status
+            rideId: result.ride.id,
+            driverId: result.ride.driver_id,
+            status: result.ride.status
         });
 
 
