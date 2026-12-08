@@ -4,19 +4,16 @@ import { DatabaseError } from "pg";
 import { pool } from "../db";
 import { createRide } from "../controllers/ride.controller";
 import { acceptRide } from "../controllers/ride.controller";
-import { retriveRide } from "../controllers/ride.controller";
+import { retrieveRide } from "../controllers/ride.controller";
 import { cancelRide } from "../controllers/ride.controller";
 import { statusUpdate } from "../controllers/ride.controller";
 
 const router = Router();
 
-
-
-
 router.post("/", createRide);
 
 //retreive a ride 
-router.get("/:rideId", retriveRide);
+router.get("/:rideId", retrieveRide);
 
 router.post("/:rideId/accept", acceptRide);
 
