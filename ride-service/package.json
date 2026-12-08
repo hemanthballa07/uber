@@ -5,7 +5,8 @@
   "main": "index.js",
   "scripts": {
     "test": "PGDATABASE=uber_rides_test tsx --test test/*.test.ts",
-    "dev": "tsx watch src/index.ts"
+    "dev": "tsx watch src/index.ts",
+    "typecheck": "tsc --noEmit"
   },
   "keywords": [],
   "author": "",
