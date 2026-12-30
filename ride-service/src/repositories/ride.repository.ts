@@ -1,4 +1,5 @@
 import { pool } from "../db";
+import type { Location, RideStatus } from "../types/ride.types";
 
 export async function findRideById(rideId: string){
     const result = await pool.query(
@@ -8,7 +9,7 @@ export async function findRideById(rideId: string){
     return result.rows[0] ?? null;
 }
 
-export async function insertRide(rideId: string, riderId: string, pickup: {latitude: number, longitude: number}, destination: {latitude: number, longitude: number}){
+export async function insertRide(rideId: string, riderId: string, pickup: Location, destination: Location){
         const query = `
             INSERT INTO rides (
                 id,
@@ -63,7 +64,7 @@ export async function markRideAsCancelled(rideId: string, riderId: string){
     return result.rows[0] ?? null;
 }
 
-export async function updateRideStatusIfCurrent(status: string, rideId: string, driverId: string, previousStatus: string){
+export async function updateRideStatusIfCurrent(status: string, rideId: string, driverId: string, previousStatus: RideStatus){
     const query =`
         UPDATE rides
         SET status = $1,

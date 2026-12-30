@@ -1,11 +1,12 @@
 import {test, after} from "node:test";
-import assert from "node:assert/strict";
-import request from "supertest";
+import assert from "node:assert/strict";    // Built-in Node.js assertion library (uses strict === comparisons) to verify test outcomes
+import request from "supertest";            //Simulates HTTP requests (GET, POST, etc.) to test API endpoints
 import { randomUUID } from "node:crypto";
 import app from "../src/app";
 import {pool} from "../src/db";
 import { create } from "node:domain";
 import { response } from "express";
+//----------------------------------------------------------
 
 if (process.env.PGDATABASE !== "uber_rides_test") {
     throw new Error("Tests must use the test database")
@@ -23,7 +24,6 @@ const rideData = {
         longitude: -82.3248
     }
 };
-
 const testRiderIds:string[] = [riderId];
 async function createTestRide(newRiderId: string = randomUUID()): Promise<string> {
     testRiderIds.push(newRiderId);
@@ -39,6 +39,7 @@ async function createTestRide(newRiderId: string = randomUUID()): Promise<string
 
 
 }
+//----------------------------------------------------------
 
 test("Two drivers cannot accept the same ride",async ()=>{
     const rideId = await createTestRide();
@@ -152,6 +153,7 @@ test("Driver cannot skip ride states", async() =>{
     
         assert.equal(ride.body.status, "ACCEPTED");
 });
+
 test("Unassigned driver cannot update ride status", async () => {
     const rideId = await createTestRide();
     const driverId = randomUUID();
@@ -168,6 +170,7 @@ test("Unassigned driver cannot update ride status", async () => {
         })
         .expect(403);
 });
+
 test("Rider can cancel an accepted ride", async () => {
     const riderId = randomUUID();
     const driverId = randomUUID();
@@ -254,6 +257,43 @@ test("Rider cannot create two active rides",async ()=>{
 
     assert.deepEqual([response1.status, response2.status].sort(),[201,409])
 
+});
+
+test("Rejects an invalid ride status", async()=>{
+    const response = await request(app)
+        .patch(`/rides/${randomUUID()}/status`)
+        .send({
+            driverId: randomUUID(),
+            status: "Hello"
+        });
+
+    assert.equal(response.status, 400);
+    assert.equal(response.body.error, "Invalid target status");
+
+});
+
+test("Rejects REQUESTED as a driver target status", async ()=>{
+    const response = await request(app)
+        .patch(`/rides/${randomUUID()}/status`)
+        .send({
+            driverId: randomUUID(),
+            status: "REQUESTED"
+        });
+
+    assert.equal(response.status,400);
+    assert.equal(response.body.error, "Invalid target status");
+});
+
+test("rejects a non-string ride status", async () => {
+    const response = await request(app)
+        .patch(`/rides/${randomUUID()}/status`)
+        .send({
+            driverId: randomUUID(),
+            status: 123
+        });
+
+    assert.equal(response.status, 400);
+    assert.equal(response.body.error, "Invalid target status");
 });
 
 after(async () => {

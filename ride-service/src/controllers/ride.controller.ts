@@ -1,13 +1,16 @@
 import { Request, Response } from "express";
 import { DatabaseError } from "pg";
 import * as rideService from "../services/ride.service";
-
+import type { Location } from "../types/ride.types";
+//-------------
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-
-function isValidLocation(location: any): boolean {
+function isValidLocation(location: unknown): location is Location {
     return (
+        typeof location === "object" &&
         location != null && 
+        "latitude" in location && 
+        "longitude" in location &&
         typeof location.latitude === "number" &&
         typeof location.longitude === "number" &&
         location.latitude >= -90 &&
@@ -16,6 +19,7 @@ function isValidLocation(location: any): boolean {
         location.longitude <= 180
     );
 }
+//-------------
 export async function createRide(req: Request,res: Response){
     const {riderId, pickup, destination} = req.body ?? {};
     if (!riderId || !pickup || !destination){
@@ -33,19 +37,18 @@ export async function createRide(req: Request,res: Response){
 
     //now let's store the ride in the postgressql
     try {
-        const ride = await rideService.createRide(riderId, pickup, destination);
-        return res.status(201).json({
-            rideId: ride.id,
-            status: ride.status
-        });
-    } catch (error) {
-        if ( error instanceof DatabaseError && error.code === "23505" && error.constraint === "unique_active_rider") {
-            return res.status(409).json({
+        const result = await rideService.createRide(riderId, pickup, destination);
+        if (result.outcome === "RIDER_ALREADY_HAS_ACTIVE_RIDE"){
+            return res.status(409).json({ 
                 error: "Rider already has an active ride"
             });
         }
-
-        console.error(error);
+        return res.status(201).json({
+            rideId: result.ride.id,
+            status: result.ride.status
+        });
+    } catch (e) {
+        console.error(e);
         return res.status(500).json({
             error: "Failed to create ride"
         });
@@ -85,6 +88,12 @@ export async function acceptRide(req: Request, res: Response)
                 error: "Ride is no longer available"
             });
         }
+        
+        if (result.outcome === "DRIVER_ALREADY_HAS_ACTIVE_RIDE") {
+            return res.status(409).json({
+                error: "Driver already has an active ride"
+            });
+        }
 
         return res.status(200).json({
             rideId: result.ride.id,
@@ -92,17 +101,6 @@ export async function acceptRide(req: Request, res: Response)
             status: result.ride.status
         });
     } catch (error) {
-        if (
-            error instanceof DatabaseError &&
-            error.code === "23505" &&
-            error.constraint === "unique_active_drivers"
-        
-        ) {
-            return res.status(409).json({
-                error: "Driver already has an active ride"
-            });
-        }
-
         console.error(error);
         return res.status(500).json({
             error: "Failed to accept ride"
@@ -186,7 +184,7 @@ export async function cancelRide(req: Request, res: Response){
 export async function statusUpdate(req: Request, res: Response){
     const {rideId} = req.params;
     const {driverId, status} = req.body ?? {};
-
+    
     if (typeof driverId !== "string" || typeof rideId !== "string" || !uuidPattern.test(driverId) || !uuidPattern.test(rideId)){
         return res.status(400).json({
             error: "Invalid ride ID or driver ID"
@@ -225,6 +223,7 @@ export async function statusUpdate(req: Request, res: Response){
             driverId: result.ride.driver_id,
             status: result.ride.status
         });
+
 
 
     } catch(error){
